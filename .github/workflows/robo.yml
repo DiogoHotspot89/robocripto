@@ -1,0 +1,292 @@
+name: Robô de simulação
+on:
+  push:
+    paths: [".github/workflows/robo.yml"]
+  schedule:
+    - cron: "3,18,33,48 * * * *"
+  workflow_dispatch:
+    inputs:
+      reiniciar:
+        description: Apagar tudo e recomeçar
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: robo
+env:
+  PARES: "BTCUSDT ETHUSDT"
+  SALDO_INICIAL: "1000"
+  RISCO_POR_OPERACAO: "1"
+  PERDA_MAXIMA_DIA: "3"
+  MAX_OPERACOES_DIA: "4"
+jobs:
+  robo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Rodar o robô
+        shell: python
+        env:
+          NTFY_TOPICO: ${{ secrets.NTFY_TOPICO }}
+          REINICIAR: ${{ inputs.reiniciar }}
+        run: |
+          # Robo de SIMULACAO: precos reais da Binance, dinheiro ficticio.
+          # Nao usa senha nem chave da corretora e nao envia nenhuma ordem.
+          import json, os, time, urllib.parse, urllib.request
+          from datetime import datetime, timezone, timedelta
+
+          PARES = os.environ["PARES"].split()
+          SALDO = float(os.environ["SALDO_INICIAL"])
+          RISCO = float(os.environ["RISCO_POR_OPERACAO"]) / 100
+          PERDA_DIA = float(os.environ["PERDA_MAXIMA_DIA"]) / 100
+          MAX_OPS = int(os.environ["MAX_OPERACOES_DIA"])
+          TOPICO = os.environ.get("NTFY_TOPICO", "").strip()
+          TAXA, DESLIZE = 0.001, 0.0005      # 0,1% de taxa + 0,05% de diferenca de preco, em cada ponta
+          VELA = 15 * 60 * 1000              # velas de 15 minutos
+          STOP_ATR, ALVO_ATR = 2, 4          # o alvo e o dobro do stop
+          AQUECE, DIAS_TESTE = 800, 90
+          API = "https://data-api.binance.vision/api/v3/klines"
+          ARQ = "dados/estado.json"
+          BR = timezone(timedelta(hours=-3))
+
+
+          def hora(ms):
+              return datetime.fromtimestamp(ms / 1000, BR)
+
+
+          def num(v, casas=2):
+              return f"{v:,.{casas}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+          def sinal(v):
+              return ("+" if v >= 0 else "") + num(v)
+
+
+          def baixar(url):
+              for i in range(4):
+                  try:
+                      with urllib.request.urlopen(url, timeout=20) as r:
+                          return json.load(r)
+                  except Exception:
+                      if i == 3:
+                          raise
+                      time.sleep(2 ** i)
+
+
+          def velas(par, inicio, agora):
+              saida = []
+              while inicio < agora:
+                  q = urllib.parse.urlencode({"symbol": par, "interval": "15m", "startTime": inicio, "limit": 1000})
+                  lote = baixar(f"{API}?{q}")
+                  saida += [dict(t=k[0], o=float(k[1]), h=float(k[2]), l=float(k[3]), c=float(k[4]))
+                            for k in lote if k[6] < agora]          # so velas ja fechadas
+                  if len(lote) < 1000:
+                      break
+                  inicio = lote[-1][0] + 1
+              return saida
+
+
+          def indicadores(vs):
+              m9 = m21 = m200 = vs[0]["c"]
+              ganho = perda = atr = 0.0
+              ant = vs[0]
+              for i, v in enumerate(vs):
+                  antes = m9 - m21
+                  m9 += (v["c"] - m9) * 2 / 10
+                  m21 += (v["c"] - m21) * 2 / 22
+                  m200 += (v["c"] - m200) * 2 / 201
+                  d = v["c"] - ant["c"]
+                  ganho += (max(d, 0) - ganho) / 14
+                  perda += (max(-d, 0) - perda) / 14
+                  atr += (max(v["h"] - v["l"], abs(v["h"] - ant["c"]), abs(v["l"] - ant["c"])) - atr) / 14
+                  ifr = 100 * ganho / (ganho + perda) if ganho + perda else 50
+                  v["atr"] = atr
+                  v["sinal"] = i >= 250 and antes <= 0 < m9 - m21 and v["c"] > m200 and ifr < 70
+                  ant = v
+              return vs
+
+
+          def novo(t):
+              return dict(caixa=SALDO, inicial=SALDO, inicio=t, ultima=t, salvo=0, posicoes={}, operacoes=[],
+                          dia="", patrimonio_dia=SALDO, ops_dia=0, travado=False, pico=SALDO, queda=0.0,
+                          precos={}, base={})
+
+
+          def patrimonio(e):
+              return e["caixa"] + sum(p["qtd"] * e["precos"].get(s, p["entrada"]) for s, p in e["posicoes"].items())
+
+
+          def processar(e, dados, avisos):
+              """Percorre as velas novas em ordem. O teste no passado e o robo usam esta mesma funcao."""
+              linha = sorted((v["t"], s, v) for s, vs in dados.items() for v in vs if v["t"] > e["ultima"])
+              grupos = {}
+              for t, s, v in linha:
+                  grupos.setdefault(t, []).append((s, v))
+              for t in sorted(grupos):
+                  fim = t + VELA
+                  dia = hora(t).strftime("%Y-%m-%d")
+                  if dia != e["dia"]:
+                      if e["dia"]:
+                          r = patrimonio(e) - e["patrimonio_dia"]
+                          avisos.append(("Resumo do dia", f"Resultado: {sinal(r)} USDT em {e['ops_dia']} operações. "
+                                         f"Saldo simulado: {num(patrimonio(e))} USDT."))
+                      e.update(dia=dia, patrimonio_dia=patrimonio(e), ops_dia=0, travado=False)
+                  virada = hora(fim).strftime("%Y-%m-%d") != dia
+                  fechou = set()
+                  for s, v in grupos[t]:
+                      e["precos"][s] = v["c"]
+                      e["base"].setdefault(s, v["o"])
+                      p = e["posicoes"].get(s)
+                      if not p:
+                          continue
+                      if v["l"] <= p["stop"]:            # na duvida entre stop e alvo, assume o pior
+                          preco, motivo = min(v["o"], p["stop"]), "stop"
+                      elif v["h"] >= p["alvo"]:
+                          preco, motivo = p["alvo"], "alvo"
+                      elif virada:
+                          preco, motivo = v["c"], "fim do dia"
+                      else:
+                          continue
+                      preco *= 1 - DESLIZE
+                      recebido = p["qtd"] * preco * (1 - TAXA)
+                      lucro = recebido - p["custo"]
+                      e["caixa"] += recebido
+                      del e["posicoes"][s]
+                      fechou.add(s)
+                      e["operacoes"].append(dict(par=s, entrada=p["entrada"], saida=preco, abriu=p["abriu"],
+                                                 fechou=fim, motivo=motivo, lucro=lucro))
+                      avisos.append((f"VENDA simulada {s}", f"Saiu por {motivo} a {num(preco)}. "
+                                     f"Resultado: {sinal(lucro)} USDT, já com taxas."))
+                  if not e["travado"] and patrimonio(e) <= e["patrimonio_dia"] * (1 - PERDA_DIA):
+                      e["travado"] = True
+                      avisos.append(("Limite de perda do dia", "O robô não abre novas operações até amanhã."))
+                  for s, v in grupos[t]:
+                      if (not v["sinal"] or virada or e["travado"] or s in e["posicoes"] or s in fechou
+                              or e["ops_dia"] >= MAX_OPS):
+                          continue
+                      preco = v["c"] * (1 + DESLIZE)
+                      stop, alvo = preco - STOP_ATR * v["atr"], preco + ALVO_ATR * v["atr"]
+                      if (alvo - preco) / preco < 3 * 2 * (TAXA + DESLIZE):
+                          continue                        # movimento pequeno demais para pagar os custos
+                      perda_un = preco * (1 + TAXA) - stop * (1 - DESLIZE) * (1 - TAXA)
+                      total = patrimonio(e)
+                      qtd = min(total * RISCO / perda_un, total / len(PARES) / preco, e["caixa"] / (preco * (1 + TAXA)))
+                      if qtd * preco < 10:
+                          continue
+                      custo = qtd * preco * (1 + TAXA)
+                      e["caixa"] -= custo
+                      e["ops_dia"] += 1
+                      e["posicoes"][s] = dict(qtd=qtd, entrada=preco, custo=custo, stop=stop, alvo=alvo, abriu=fim)
+                      avisos.append((f"COMPRA simulada {s}", f"{hora(fim):%d/%m %H:%M}, entrada {num(preco)}, "
+                                     f"stop {num(stop)}, alvo {num(alvo)}. Valor: {num(custo)} USDT."))
+                  e["ultima"] = t
+                  agora = patrimonio(e)
+                  e["pico"] = max(e["pico"], agora)
+                  e["queda"] = max(e["queda"], 1 - agora / e["pico"])
+              return e
+
+
+          def resumo(e):
+              ops = e["operacoes"]
+              ganhos = sum(o["lucro"] for o in ops if o["lucro"] > 0)
+              perdas = -sum(o["lucro"] for o in ops if o["lucro"] <= 0)
+              segurar = [e["precos"][s] / e["base"][s] - 1 for s in e["base"]]
+              return dict(retorno=(patrimonio(e) / e["inicial"] - 1) * 100, operacoes=len(ops),
+                          acerto=100 * sum(o["lucro"] > 0 for o in ops) / len(ops) if ops else 0,
+                          fator=ganhos / perdas if perdas else 0, queda=e["queda"] * 100,
+                          segurar=100 * sum(segurar) / len(segurar) if segurar else 0)
+
+
+          def tabela(r):
+              return ("| | |\n|---|---|\n"
+                      f"| Resultado, com taxas | **{num(r['retorno'])}%** |\n"
+                      f"| Só comprar e segurar | {num(r['segurar'])}% |\n"
+                      f"| Operações fechadas | {r['operacoes']} |\n"
+                      f"| Operações com lucro | {num(r['acerto'], 0)}% |\n"
+                      f"| Ganhos ÷ perdas | {num(r['fator'])} |\n"
+                      f"| Maior queda do saldo | {num(r['queda'])}% |\n")
+
+
+          def painel(e):
+              t = [f"# Robô em simulação\n\nDinheiro fictício. Atualizado em {hora(time.time() * 1000):%d/%m/%Y %H:%M}.\n",
+                   "" if e.get("alertas") else "**Alertas desligados:** falta criar o segredo NTFY_TOPICO (passo 3).\n",
+                   f"## Saldo simulado: {num(patrimonio(e))} USDT\n", tabela(resumo(e)), "\n## Posições abertas\n"]
+              t += [f"- **{s}**: entrada {num(p['entrada'])}, stop {num(p['stop'])}, alvo {num(p['alvo'])}, "
+                    f"preço {num(e['precos'].get(s, p['entrada']))}" for s, p in e["posicoes"].items()] or ["Nenhuma."]
+              t += ["\n## Últimas operações\n"]
+              if e["operacoes"]:
+                  t += ["| Saída | Par | Motivo | USDT |\n|---|---|---|---|"]
+                  t += [f"| {hora(o['fechou']):%d/%m %H:%M} | {o['par']} | {o['motivo']} | {sinal(o['lucro'])} |"
+                        for o in e["operacoes"][-20:][::-1]]
+              else:
+                  t += ["Nenhuma ainda."]
+              t += [f"\n## Teste nos {DIAS_TESTE} dias antes de ligar\n", tabela(e["teste"]),
+                    "\nResultado passado não garante resultado futuro.\n"]
+              return "\n".join(t)
+
+
+          def avisar(titulo, texto):
+              corpo = json.dumps(dict(topic=TOPICO, title=titulo, message=texto)).encode()
+              try:
+                  urllib.request.urlopen(urllib.request.Request("https://ntfy.sh/", corpo), timeout=15).close()
+                  return True
+              except Exception as erro:
+                  print("Aviso não enviado:", erro)
+                  return False
+
+
+          def principal():
+              agora = int(time.time() * 1000)
+              avisos = []
+              if os.path.exists(ARQ) and os.environ.get("REINICIAR") != "true":
+                  with open(ARQ) as f:
+                      e = json.load(f)
+                  inicio = e["ultima"] - AQUECE * VELA
+              else:
+                  e = None
+                  inicio = agora - DIAS_TESTE * 86400000 - AQUECE * VELA
+              pares = list(dict.fromkeys(PARES + (list(e["posicoes"]) if e else [])))
+              dados = {s: indicadores(velas(s, inicio, agora)) for s in pares}
+              if e is None:
+                  teste = processar(novo(agora - DIAS_TESTE * 86400000), dados, [])
+                  e = novo(teste["ultima"])
+                  e["teste"] = resumo(teste)
+                  e["precos"] = dict(teste["precos"])
+                  e["base"] = dict(teste["precos"])
+                  avisos.append(("Robô ligado", f"Simulação iniciada com {num(SALDO)} USDT fictícios. "
+                                 f"Teste em {DIAS_TESTE} dias: {num(e['teste']['retorno'])}%."))
+              else:
+                  processar(e, dados, avisos)
+              fila = (e.get("fila", []) + avisos)[-20:]     # o que falhar fica guardado para a proxima vez
+              antes = len(fila)
+              for a in avisos:
+                  print(*a, sep=": ")
+              if TOPICO:
+                  while fila and avisar(*fila[0]):
+                      fila.pop(0)
+              else:
+                  fila = []
+                  print("::warning::Alertas desligados: crie o segredo NTFY_TOPICO (passo 3).")
+              e["fila"], e["alertas"] = fila, bool(TOPICO)
+              if avisos or len(fila) != antes or agora - e["salvo"] > 3500000:
+                  e["salvo"] = agora
+                  os.makedirs("dados", exist_ok=True)
+                  with open(ARQ, "w") as f:
+                      json.dump(e, f, indent=1)
+                  with open("README.md", "w") as f:
+                      f.write(painel(e))
+              print("Saldo simulado:", num(patrimonio(e)), "USDT")
+
+
+          if __name__ == "__main__":
+              principal()
+      - name: Salvar o painel
+        run: |
+          git config user.name "robo"
+          git config user.email "robo@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -qm "Atualiza painel"
+          git pull -q --rebase
+          git push -q

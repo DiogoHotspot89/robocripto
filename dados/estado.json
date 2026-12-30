@@ -1,0 +1,33 @@
+{
+ "caixa": 1000.0,
+ "inicial": 1000.0,
+ "inicio": 1798671600000,
+ "ultima": 1798671600000,
+ "salvo": 1798673301293,
+ "posicoes": {},
+ "operacoes": [],
+ "dia": "",
+ "patrimonio_dia": 1000.0,
+ "ops_dia": 0,
+ "travado": false,
+ "pico": 1000.0,
+ "queda": 0.0,
+ "precos": {
+  "BTCUSDT": 49812.34,
+  "ETHUSDT": 1583.36
+ },
+ "base": {
+  "BTCUSDT": 49812.34,
+  "ETHUSDT": 1583.36
+ },
+ "teste": {
+  "retorno": -20.15841649817721,
+  "operacoes": 92,
+  "acerto": 27.17391304347826,
+  "fator": 0.3509791511851167,
+  "queda": 20.617405687956236,
+  "segurar": -41.3217271464433
+ },
+ "fila": [],
+ "alertas": false
+}

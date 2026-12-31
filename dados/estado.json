@@ -2,8 +2,8 @@
  "caixa": 1000.0,
  "inicial": 1000.0,
  "inicio": 1798671600000,
- "ultima": 1798708500000,
- "salvo": 1798709508529,
+ "ultima": 1798713000000,
+ "salvo": 1798714788440,
  "posicoes": {},
  "operacoes": [],
  "dia": "2026-12-31",
@@ -13,8 +13,8 @@
  "pico": 1000.0,
  "queda": 0.0,
  "precos": {
-  "BTCUSDT": 50751.62,
-  "ETHUSDT": 1629.02
+  "BTCUSDT": 51000.04,
+  "ETHUSDT": 1634.65
  },
  "base": {
   "BTCUSDT": 49812.34,

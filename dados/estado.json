@@ -2,8 +2,8 @@
  "caixa": 0.0,
  "inicial": 1000.0,
  "inicio": 1798671600000,
- "ultima": 1798718400000,
- "salvo": 1798719930803,
+ "ultima": 1798722000000,
+ "salvo": 1798723691972,
  "posicoes": {
   "BTCUSDT": {
    "qtd": 0.009780006656421186,
@@ -28,10 +28,10 @@
  "ops_dia": 2,
  "travado": false,
  "pico": 1000.0,
- "queda": 0.0035096345308225363,
+ "queda": 0.005466686093325013,
  "precos": {
-  "BTCUSDT": 51014.91,
-  "ETHUSDT": 1638.41
+  "BTCUSDT": 50999.99,
+  "ETHUSDT": 1638.39
  },
  "base": {
   "BTCUSDT": 49812.34,

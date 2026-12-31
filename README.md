@@ -1,6 +1,6 @@
 # Robô em simulação
 
-Dinheiro fictício. Atualizado em 31/12/2026 13:39.
+Dinheiro fictício. Atualizado em 31/12/2026 15:03.
 
 **Alertas desligados:** falta criar o segredo NTFY_TOPICO (passo 3).
 
@@ -9,7 +9,7 @@ Dinheiro fictício. Atualizado em 31/12/2026 13:39.
 | | |
 |---|---|
 | Resultado, com taxas | **-1,04%** |
-| Só comprar e segurar | -0,45% |
+| Só comprar e segurar | -0,67% |
 | Operações fechadas | 2 |
 | Operações com lucro | 0% |
 | Ganhos ÷ perdas | 0,00 |

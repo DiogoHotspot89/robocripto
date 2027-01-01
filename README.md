@@ -1,24 +1,24 @@
 # Robô em simulação
 
-Dinheiro fictício. Atualizado em 01/01/2027 02:37.
+Dinheiro fictício. Atualizado em 01/01/2027 03:34.
 
 **Alertas desligados:** falta criar o segredo NTFY_TOPICO (passo 3).
 
-## Saldo simulado: 984,32 USDT
+## Saldo simulado: 983,58 USDT
 
 | | |
 |---|---|
-| Resultado, com taxas | **-1,57%** |
-| Só comprar e segurar | -0,38% |
+| Resultado, com taxas | **-1,64%** |
+| Só comprar e segurar | 0,09% |
 | Operações fechadas | 3 |
 | Operações com lucro | 0% |
 | Ganhos ÷ perdas | 0,00 |
-| Maior queda do saldo | 1,57% |
+| Maior queda do saldo | 1,64% |
 
 
 ## Posições abertas
 
-Nenhuma.
+- **ETHUSDT**: entrada 1.602,09, stop 1.593,65, alvo 1.618,97, preço 1.601,29
 
 ## Últimas operações
 

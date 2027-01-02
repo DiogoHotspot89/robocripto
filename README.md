@@ -1,6 +1,6 @@
 # Robô em simulação
 
-Dinheiro fictício. Atualizado em 01/01/2027 22:42.
+Dinheiro fictício. Atualizado em 02/01/2027 00:12.
 
 **Alertas desligados:** falta criar o segredo NTFY_TOPICO (passo 3).
 
